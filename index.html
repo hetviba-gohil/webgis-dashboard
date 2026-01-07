@@ -1,0 +1,462 @@
+<!doctype html>
+<html>
+<head>
+  <meta charset="utf-8" />
+  <title>Interactive Offline Shops Dashboard</title>
+  <meta name="viewport" content="width=device-width, initial-scale=1" />
+  <link rel="stylesheet" href="https://unpkg.com/leaflet@1.9.4/dist/leaflet.css"/>
+  <link rel="stylesheet" href="https://unpkg.com/leaflet.markercluster@1.5.3/dist/MarkerCluster.css"/>
+  <style>
+    html,body{height:100%;margin:0;padding:0;font-family:Arial,Helvetica,sans-serif}
+    #map{position:absolute;left:420px;top:0;right:0;bottom:0}
+    #sidebar{
+      position:absolute;left:0;top:0;width:420px;bottom:0;background:#fff;border-right:1px solid #ddd;overflow:auto;padding:12px;box-sizing:border-box;z-index:999;
+    }
+    #top-controls{display:flex;gap:6px;align-items:center;margin-bottom:8px;flex-wrap:wrap}
+    .btn{padding:6px 8px;border:1px solid #bbb;background:#f7f7f7;border-radius:4px;cursor:pointer}
+    .btn:active{transform:translateY(1px)}
+    .filter-list{margin-top:8px}
+    .feature-item{padding:8px;border-bottom:1px solid #eee;cursor:pointer}
+    .feature-item:hover{background:#f0f8ff}
+    #searchInput{width:100%;padding:8px;border:1px solid #ccc;border-radius:4px}
+    #status{font-size:13px;margin-top:8px}
+    #legend{margin-top:8px}
+    .badge{display:inline-block;padding:4px 8px;border-radius:12px;font-size:12px;margin-right:6px}
+    .controls-row{display:flex;gap:6px;margin-top:8px;flex-wrap:wrap}
+    .charts { display:flex; gap:8px; margin-top:10px; }
+    .chart-card { background:white; padding:8px; border-radius:6px; box-shadow:0 1px 4px rgba(0,0,0,.06); flex:1; }
+    .chart-card canvas { width:100% !important; height:160px !important; }
+    .small { font-size:13px; color:#444; }
+  </style>
+</head>
+<body>
+
+  <div id="sidebar">
+    <h3 style="margin:6px 0 4px 0">Shops — Interactive Dashboard</h3>
+
+    <div id="top-controls">
+      <button id="btnLocate" class="btn">Locate me</button>
+      <button id="btnNearest" class="btn">Nearest shop</button>
+      <button id="btnExport" class="btn">Export CSV</button>
+      <button id="btnHeat" class="btn">Toggle Heatmap</button>
+      <button id="btnZoomAll" class="btn">Zoom to visible</button>
+    </div>
+
+    <input id="searchInput" placeholder="Search by name/type/desc (e.g. chicken)" />
+
+    <div id="filters" class="filter-list"></div>
+
+    <div class="charts">
+      <div class="chart-card">
+        <div style="font-weight:600;margin-bottom:6px">Counts by Type</div>
+        <canvas id="barChart"></canvas>
+      </div>
+      <div class="chart-card">
+        <div style="font-weight:600;margin-bottom:6px">Distribution</div>
+        <canvas id="pieChart"></canvas>
+      </div>
+    </div>
+
+    <div id="legend" style="margin-top:10px"></div>
+
+    <div style="margin-top:12px"><strong>List</strong> (click to zoom)</div>
+    <div id="featureList" style="margin-top:6px; max-height:300px; overflow:auto"></div>
+
+    <div id="status" class="small">Loading…</div>
+  </div>
+
+  <div id="map"></div>
+
+  <!-- libs -->
+  <script src="https://unpkg.com/leaflet@1.9.4/dist/leaflet.js"></script>
+  <script src="https://unpkg.com/leaflet.markercluster@1.5.3/dist/leaflet.markercluster.js"></script>
+  <script src="https://unpkg.com/leaflet.heat/dist/leaflet-heat.js"></script>
+  <script src="https://cdn.jsdelivr.net/npm/chart.js@4.3.0/dist/chart.umd.min.js"></script>
+
+<script>
+/* --------------------------
+   EMBEDDED GEOJSON (full features)
+   -------------------------- */
+const EMBED_GEOJSON = {
+"type": "FeatureCollection",
+"name": "shops_all",
+"crs": { "type": "name", "properties": { "name": "urn:ogc:def:crs:OGC:1.3:CRS84" } },
+"features": [
+{ "type": "Feature", "properties": { "name": "Chicken Shop1", "description": "<u>Chicken</u>", "lon": 73.83484, "lat": 18.531946, "shop_type": "chicken" }, "geometry": { "type": "Point", "coordinates": [ 73.83484, 18.531946, 520.0 ] } },
+{ "type": "Feature", "properties": { "name": "Tripti Chicken Center", "description": "Chicken shop", "lon": 73.827034, "lat": 18.52951, "shop_type": "chicken" }, "geometry": { "type": "Point", "coordinates": [ 73.827034, 18.52951, 521.4 ] } },
+{ "type": "Feature", "properties": { "name": "New Maharashtrian Chicken Shop", "description": "Chicken Shop", "lon": 73.82487, "lat": 18.529293, "shop_type": "chicken" }, "geometry": { "type": "Point", "coordinates": [ 73.82487, 18.529293, 532.1 ] } },
+{ "type": "Feature", "properties": { "name": "New A One Chicken Centre", "description": "Chicken shop", "lon": 73.82805, "lat": 18.529087, "shop_type": "chicken" }, "geometry": { "type": "Point", "coordinates": [ 73.82805, 18.529087, 525.8 ] } },
+{ "type": "Feature", "properties": { "name": "Chicken Shop2 Gokhalenagar", "description": "Chickenshop", "lon": 73.827034, "lat": 18.527275, "shop_type": "chicken" }, "geometry": { "type": "Point", "coordinates": [ 73.827034, 18.527275, 506.0 ] } },
+{ "type": "Feature", "properties": { "name": "Chickenshop3 Gokhalenagar", "description": "<u>Chickenshop</u>", "lon": 73.82686, "lat": 18.527693, "shop_type": "chicken" }, "geometry": { "type": "Point", "coordinates": [ 73.82686, 18.527693, 512.0 ] } },
+{ "type": "Feature", "properties": { "name": "Chickenshop4 Gokhalenagar", "description": "Chickenshop", "lon": 73.82704, "lat": 18.528202, "shop_type": "chicken" }, "geometry": { "type": "Point", "coordinates": [ 73.82704, 18.528202, 500.999999999999886 ] } },
+{ "type": "Feature", "properties": { "name": "Fresh Chicken 6", "description": "Chicken shop", "lon": 73.83181, "lat": 18.529215, "shop_type": "chicken" }, "geometry": { "type": "Point", "coordinates": [ 73.83181, 18.529215, 517.0 ] } },
+{ "type": "Feature", "properties": { "name": "Fresh Chicken 5", "description": "Chickenshop", "lon": 73.831955, "lat": 18.52917, "shop_type": "chicken" }, "geometry": { "type": "Point", "coordinates": [ 73.831955, 18.52917, 496.0 ] } },
+{ "type": "Feature", "properties": { "name": "Ambika Fish Center", "description": "Fish Shop", "lon": 73.825134, "lat": 18.529402, "shop_type": "fish" }, "geometry": { "type": "Point", "coordinates": [ 73.825134, 18.529402, 522.9 ] } },
+{ "type": "Feature", "properties": { "name": "Kon kon Seba Fish Centre", "description": "Fish Shop", "lon": 73.82629, "lat": 18.529202, "shop_type": "fish" }, "geometry": { "type": "Point", "coordinates": [ 73.82629, 18.529202, 524.0 ] } },
+{ "type": "Feature", "properties": { "name": "Surekha Fish Center", "description": "Fish Shop", "lon": 73.82639, "lat": 18.5292, "shop_type": "fish" }, "geometry": { "type": "Point", "coordinates": [ 73.82639, 18.5292, 520.0 ] } },
+{ "type": "Feature", "properties": { "name": "Kushal Kar Chowk Fish Centre", "description": "Fish Shop", "lon": 73.827194, "lat": 18.52916, "shop_type": "fish" }, "geometry": { "type": "Point", "coordinates": [ 73.827194, 18.52916, 514.3 ] } },
+{ "type": "Feature", "properties": { "name": "Avinash Dry fish Centre", "description": "Fish Shop", "lon": 73.82687, "lat": 18.526772, "shop_type": "fish" }, "geometry": { "type": "Point", "coordinates": [ 73.82687, 18.526772, 532.4 ] } },
+{ "type": "Feature", "properties": { "name": "Fruit Shop 1", "description": "Near janwadi masjid", "lon": 73.82517, "lat": 18.529264, "shop_type": "fruit" }, "geometry": { "type": "Point", "coordinates": [ 73.82517, 18.529264, 517.6 ] } },
+{ "type": "Feature", "properties": { "name": "Fruit Shop 2", "description": "Near kusagar chowk", "lon": 73.82691, "lat": 18.52915, "shop_type": "fruit" }, "geometry": { "type": "Point", "coordinates": [ 73.82691, 18.52915, 507.3 ] } },
+{ "type": "Feature", "properties": { "name": "Fruit Juice", "description": "Gokhalenagar ground", "lon": 73.82702, "lat": 18.526726, "shop_type": "fruit" }, "geometry": { "type": "Point", "coordinates": [ 73.82702, 18.526726, 520.4 ] } },
+{ "type": "Feature", "properties": { "name": "Fruit Shop 3", "description": "Infront of sujog mandir", "lon": 73.82698, "lat": 18.526318, "shop_type": "fruit" }, "geometry": { "type": "Point", "coordinates": [ 73.82698, 18.526318, 522.2 ] } },
+{ "type": "Feature", "properties": { "name": "Fresh Juice Bar", "description": "Near gokhalenagar ground", "lon": 73.82696, "lat": 18.525507, "shop_type": "fruit" }, "geometry": { "type": "Point", "coordinates": [ 73.82696, 18.525507, 522.2 ] } },
+{ "type": "Feature", "properties": { "name": "Fruit shop 0", "description": "Sb road", "lon": 73.829216, "lat": 18.525032, "shop_type": "fruit" }, "geometry": { "type": "Point", "coordinates": [ 73.829216, 18.525032, 521.9 ] } },
+{ "type": "Feature", "properties": { "name": "Lemon Fresh Juice Shop", "description": "Janwadi bus stand", "lon": 73.823456, "lat": 18.52991, "shop_type": "fruit" }, "geometry": { "type": "Point", "coordinates": [ 73.823456, 18.52991, 537.6 ] } },
+{ "type": "Feature", "properties": { "name": "kaka halwai", "description": "", "lon": 73.835060996462076, "lat": 18.530682513749941, "shop_type": "sweet" }, "geometry": { "type": "Point", "coordinates": [ 73.835060996462076, 18.530682513749941, 0.0 ] } },
+{ "type": "Feature", "properties": { "name": "kaka halwai", "description": "", "lon": 73.835023022708427, "lat": 18.530685284409991, "shop_type": "sweet" }, "geometry": { "type": "Point", "coordinates": [ 73.835023022708427, 18.530685284409991, 0.0 ] } },
+{ "type": "Feature", "properties": { "name": "mulchand mithaivala", "description": "", "lon": 73.835302256116492, "lat": 18.53006453254833, "shop_type": "sweet" }, "geometry": { "type": "Point", "coordinates": [ 73.835302256116492, 18.53006453254833, 0.0 ] } },
+{ "type": "Feature", "properties": { "name": "vaibhav sweets", "description": "", "lon": 73.835628775177256, "lat": 18.529833446344309, "shop_type": "sweet" }, "geometry": { "type": "Point", "coordinates": [ 73.835628775177256, 18.529833446344309, 0.0 ] } },
+{ "type": "Feature", "properties": { "name": "burhanpur", "description": "", "lon": 73.831503646544988, "lat": 18.529173115058281, "shop_type": "sweet" }, "geometry": { "type": "Point", "coordinates": [ 73.831503646544988, 18.529173115058281, 0.0 ] } },
+{ "type": "Feature", "properties": { "name": "badhai sweets", "description": "", "lon": 73.830126722874709, "lat": 18.529055531510451, "shop_type": "sweet" }, "geometry": { "type": "Point", "coordinates": [ 73.830126722874709, 18.529055531510451, 0.0 ] } },
+{ "type": "Feature", "properties": { "name": "rajkamal sweets", "description": "", "lon": 73.827024959096519, "lat": 18.5275640431942, "shop_type": "sweet" }, "geometry": { "type": "Point", "coordinates": [ 73.827024959096519, 18.5275640431942, 0.0 ] } },
+{ "type": "Feature", "properties": { "name": "ganpat sweets", "description": "", "lon": 73.827016388368747, "lat": 18.527501171635691, "shop_type": "sweet" }, "geometry": { "type": "Point", "coordinates": [ 73.827016388368747, 18.527501171635691, 0.0 ] } },
+{ "type": "Feature", "properties": { "name": "Bengal sweet", "description": "", "lon": 73.829382998039151, "lat": 18.531512402464021, "shop_type": "sweet" }, "geometry": { "type": "Point", "coordinates": [ 73.829382998039151, 18.531512402464021, 0.0 ] } },
+{ "type": "Feature", "properties": { "name": "tea shop", "description": "", "lon": 73.824849436128346, "lat": 18.526969137616597, "shop_type": "tea" }, "geometry": { "type": "Point", "coordinates": [ 73.824849436128346, 18.526969137616597 ] } },
+{ "type": "Feature", "properties": { "name": "nana tea shop", "description": "", "lon": 73.824734288004564, "lat": 18.529294149418355, "shop_type": "tea" }, "geometry": { "type": "Point", "coordinates": [ 73.824734288004564, 18.529294149418355 ] } },
+{ "type": "Feature", "properties": { "name": "A-1 daveli shop", "description": "", "lon": 73.825106090003459, "lat": 18.529376210659883, "shop_type": "tea" }, "geometry": { "type": "Point", "coordinates": [ 73.825106090003459, 18.529376210659883 ] } },
+{ "type": "Feature", "properties": { "name": "darbar tea shop", "description": "", "lon": 73.826675390435042, "lat": 18.526915258168025, "shop_type": "tea" }, "geometry": { "type": "Point", "coordinates": [ 73.826675390435042, 18.526915258168025 ] } },
+{ "type": "Feature", "properties": { "name": "sai tea shop", "description": "", "lon": 73.826975505867807, "lat": 18.526511318065367, "shop_type": "tea" }, "geometry": { "type": "Point", "coordinates": [ 73.826975505867807, 18.526511318065367 ] } },
+{ "type": "Feature", "properties": { "name": "A-1 Daveli shop 2", "description": "", "lon": 73.826986261693605, "lat": 18.52640460630478, "shop_type": "tea" }, "geometry": { "type": "Point", "coordinates": [ 73.826986261693605, 18.52640460630478 ] } },
+{ "type": "Feature", "properties": { "name": "chaya khadi tea shop", "description": "", "lon": 73.826865116203038, "lat": 18.524745670164492, "shop_type": "tea" }, "geometry": { "type": "Point", "coordinates": [ 73.826865116203038, 18.524745670164492 ] } },
+{ "type": "Feature", "properties": { "name": "brew square coffe shop", "description": "", "lon": 73.826977083276361, "lat": 18.524222224256668, "shop_type": "tea" }, "geometry": { "type": "Point", "coordinates": [ 73.826977083276361, 18.524222224256668 ] } },
+{ "type": "Feature", "properties": { "name": "bong coffee shop", "description": "", "lon": 73.828258356148211, "lat": 18.524529836155612, "shop_type": "tea" }, "geometry": { "type": "Point", "coordinates": [ 73.828258356148211, 18.524529836155612 ] } },
+{ "type": "Feature", "properties": { "name": "cafe rush coffee shop", "description": "", "lon": 73.82847670472583, "lat": 18.524637836977984, "shop_type": "tea" }, "geometry": { "type": "Point", "coordinates": [ 73.82847670472583, 18.524637836977984 ] } },
+{ "type": "Feature", "properties": { "name": "shoyam tea shop", "description": "", "lon": 73.828828744659035, "lat": 18.524850276316073, "shop_type": "tea" }, "geometry": { "type": "Point", "coordinates": [ 73.828828744659035, 18.524850276316073 ] } },
+{ "type": "Feature", "properties": { "name": "sai tea shop", "description": "", "lon": 73.829346327179877, "lat": 18.525102194413687, "shop_type": "tea" }, "geometry": { "type": "Point", "coordinates": [ 73.829346327179877, 18.525102194413687 ] } },
+{ "type": "Feature", "properties": { "name": "deli2go coffee shop", "description": "", "lon": 73.829639945247976, "lat": 18.526894329130794, "shop_type": "tea" }, "geometry": { "type": "Point", "coordinates": [ 73.829639945247976, 18.526894329130794 ] } },
+{ "type": "Feature", "properties": { "name": "Vegetable Shop 6", "description": "", "lon": 73.82683, "lat": 18.524448, "shop_type": "vegetable" }, "geometry": { "type": "Point", "coordinates": [ 73.82683, 18.524448, 531.25134 ] } },
+{ "type": "Feature", "properties": { "name": "Vegetables Shop 2", "description": "", "lon": 73.83458, "lat": 18.53213, "shop_type": "vegetable" }, "geometry": { "type": "Point", "coordinates": [ 73.83458, 18.53213, 516.75836 ] } },
+{ "type": "Feature", "properties": { "name": "Vegetables Shop 4", "description": "", "lon": 73.83456, "lat": 18.532013, "shop_type": "vegetable" }, "geometry": { "type": "Point", "coordinates": [ 73.83456, 18.532013, 508.30182 ] } },
+{ "type": "Feature", "properties": { "name": "Vegetables Shop 1", "description": "", "lon": 73.83458, "lat": 18.532127, "shop_type": "vegetable" }, "geometry": { "type": "Point", "coordinates": [ 73.83458, 18.532127, 514.7484 ] } },
+{ "type": "Feature", "properties": { "name": "Vegetables No 5", "description": "", "lon": 73.82771, "lat": 18.527645, "shop_type": "vegetable" }, "geometry": { "type": "Point", "coordinates": [ 73.82771, 18.527645, 517.132 ] } },
+{ "type": "Feature", "properties": { "name": "Vegetable Shop 7", "description": "", "lon": 73.826866, "lat": 18.52525, "shop_type": "vegetable" }, "geometry": { "type": "Point", "coordinates": [ 73.826866, 18.52525, 535.89233 ] } },
+{ "type": "Feature", "properties": { "name": "Vegetable Shop 8", "description": "", "lon": 73.82698, "lat": 18.526342, "shop_type": "vegetable" }, "geometry": { "type": "Point", "coordinates": [ 73.82698, 18.526342, 521.87244 ] } },
+{ "type": "Feature", "properties": { "name": "Vegetables Shop 3", "description": "", "lon": 73.83458, "lat": 18.532068, "shop_type": "vegetable" }, "geometry": { "type": "Point", "coordinates": [ 73.83458, 18.532068, 513.39307 ] } }
+]
+};
+
+/* --------------------------
+   Dashboard logic (uses EMBED_GEOJSON.features)
+   -------------------------- */
+
+(function(){
+
+  // quick validation
+  if(!EMBED_GEOJSON || !Array.isArray(EMBED_GEOJSON.features)) {
+    alert('EMBED_GEOJSON.features missing or invalid. Make sure you pasted the full features array into the file.');
+    document.getElementById('status').innerText = 'ERROR: EMBED_GEOJSON.features missing — check file content';
+    return;
+  }
+
+  // DOM refs
+  const filtersDiv = document.getElementById('filters');
+  const featureListEl = document.getElementById('featureList');
+  const searchInput = document.getElementById('searchInput');
+  const statusEl = document.getElementById('status');
+  const legendDiv = document.getElementById('legend');
+
+  // Map
+  const map = L.map('map').setView([18.529,73.827], 15);
+  L.tileLayer('https://{s}.tile.openstreetmap.org/{z}/{x}/{y}.png',{maxZoom:19, attribution:'© OpenStreetMap'}).addTo(map);
+
+  const markers = L.markerClusterGroup();
+  map.addLayer(markers);
+  let heatLayer = null;
+
+  const palette = {chicken:'#d62728', fish:'#1f77b4', fruit:'#2ca02c', sweet:'#9467bd', tea:'#ff7f0e', vegetable:'#8c564b', other:'#7f7f7f'};
+
+  // helpers
+  function escapeHtml(str){ if(!str) return ''; return String(str).replace(/[&<>"']/g, c => ({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c])); }
+  function iconFor(type, size=14){ const c = (palette[type] || palette.other); return L.divIcon({html:`<span style="display:block;width:${size}px;height:${size}px;border-radius:50%;background:${c};border:2px solid white"></span>`, className:''}); }
+
+  function getLatLonFromGeom(g){
+    if(!g) return null;
+    if(g.type === 'Point' && Array.isArray(g.coordinates) && g.coordinates.length>=2) return {lat:g.coordinates[1], lon:g.coordinates[0]};
+    function findPair(arr){
+      for(const e of arr){
+        if(Array.isArray(e) && typeof e[0] === 'number' && typeof e[1] === 'number') return e;
+        if(Array.isArray(e)){ const r=findPair(e); if(r) return r; }
+      }
+      return null;
+    }
+    if(Array.isArray(g.coordinates)){
+      const p = findPair(g.coordinates);
+      if(p) return {lat:p[1], lon:p[0]};
+    }
+    return null;
+  }
+
+  // data
+  const feats = EMBED_GEOJSON.features.slice(); // shallow copy
+  statusEl.innerText = `Features loaded: ${feats.length}`;
+
+  // build types
+  const types = Array.from(new Set(feats.map(f => {
+    const t = (f.properties && f.properties.shop_type) ? f.properties.shop_type.toString().toLowerCase() : 'other';
+    return t;
+  }))).sort();
+
+  // UI: filters + legend
+  function buildFiltersAndLegend(){
+    filtersDiv.innerHTML = '<div style="font-weight:600;margin-bottom:6px">Filter by type</div>';
+    types.forEach(t=>{
+      const id = 'ft_' + t;
+      const wrapper = document.createElement('div');
+      wrapper.style.marginTop = '6px';
+      wrapper.innerHTML = `<label><input type="checkbox" class="ft" id="${id}" value="${t}" checked> <span style="display:inline-block;width:10px;height:10px;background:${palette[t]||palette.other};border-radius:50%;margin-right:6px;vertical-align:middle"></span>${t}</label>`;
+      filtersDiv.appendChild(wrapper);
+    });
+    // legend
+    legendDiv.innerHTML = '<div style="font-weight:600;margin-bottom:6px">Legend</div>';
+    types.forEach(t=>{
+      const b = document.createElement('span');
+      b.className = 'badge';
+      b.style.background = palette[t] || palette.other;
+      b.style.color = '#fff';
+      b.style.marginTop = '6px';
+      b.style.marginRight = '6px';
+      b.textContent = t;
+      legendDiv.appendChild(b);
+    });
+  }
+
+  // markers & list
+  let layerByFeature = new Map();
+  function buildMarkersAndList(){
+    markers.clearLayers();
+    layerByFeature.clear();
+    featureListEl.innerHTML = '';
+
+    feats.forEach((f, idx) => {
+      const props = f.properties || {};
+      const geom = f.geometry || {};
+      const coords = getLatLonFromGeom(geom);
+      if(!coords) return;
+      const type = (props.shop_type || 'other').toString().toLowerCase();
+      const name = props.name || ('Shop ' + (idx+1));
+      const desc = props.description || '';
+
+      const m = L.marker([coords.lat, coords.lon], {icon: iconFor(type)});
+      m.bindPopup(`<b>${escapeHtml(name)}</b><br><small>Type: ${escapeHtml(type)}</small><div style="margin-top:6px">${escapeHtml(desc)}</div>`);
+      layerByFeature.set(f, m);
+      markers.addLayer(m);
+
+      // list item
+      const li = document.createElement('div');
+      li.className = 'feature-item';
+      li.innerHTML = `<strong>${escapeHtml(name)}</strong><div style="font-size:12px;color:#555">${escapeHtml(type)}</div>`;
+      li.addEventListener('click', ()=>{ map.setView([coords.lat, coords.lon], 18); m.openPopup(); highlightMarker(m); });
+      li.addEventListener('mouseenter', ()=> highlightMarker(m, true));
+      li.addEventListener('mouseleave', ()=> { if(currentHighlighted !== m) unhighlightMarker(m); });
+      featureListEl.appendChild(li);
+    });
+
+    applyFiltersAndSearch();
+  }
+
+  // highlight helpers
+  let currentHighlighted = null;
+  function highlightMarker(m){
+    if(currentHighlighted && currentHighlighted !== m) unhighlightMarker(currentHighlighted);
+    currentHighlighted = m;
+    const el = m.getElement && m.getElement();
+    if(el){ el.style.transform = 'scale(1.6)'; el.style.zIndex = 9999; }
+  }
+  function unhighlightMarker(m){
+    const el = m && m.getElement && m.getElement();
+    if(el){ el.style.transform = ''; el.style.zIndex = ''; }
+    if(currentHighlighted === m) currentHighlighted = null;
+  }
+
+  // charts
+  let barChart = null, pieChart = null;
+  function computeCounts(arrayOfFeatures){
+    const counts = {};
+    arrayOfFeatures.forEach(f=>{
+      const p = f.properties || {};
+      const t = (p.shop_type || 'other').toString().toLowerCase();
+      counts[t] = (counts[t]||0) + 1;
+    });
+    return counts;
+  }
+  function createOrUpdateCharts(counts){
+    const labels = Object.keys(counts);
+    const values = labels.map(l => counts[l]);
+    const colors = labels.map(l => palette[l] || palette.other);
+
+    // bar
+    const barCtx = document.getElementById('barChart').getContext('2d');
+    if(barChart) barChart.destroy();
+    barChart = new Chart(barCtx, {
+      type: 'bar',
+      data: { labels, datasets: [{ data: values, backgroundColor: colors }] },
+      options: {
+        responsive:true,
+        plugins:{ legend:{ display:false } },
+        onClick: (evt, elems) => {
+          if(!elems.length) return;
+          const idx = elems[0].index;
+          toggleTypeFilter(labels[idx]);
+        }
+      }
+    });
+
+    // pie
+    const pieCtx = document.getElementById('pieChart').getContext('2d');
+    if(pieChart) pieChart.destroy();
+    pieChart = new Chart(pieCtx, {
+      type: 'pie',
+      data: { labels, datasets: [{ data: values, backgroundColor: colors }] },
+      options: {
+        responsive:true,
+        onClick: (evt, elems) => {
+          if(!elems.length) return;
+          const idx = elems[0].index;
+          toggleTypeFilter(labels[idx]);
+        }
+      }
+    });
+  }
+  function toggleTypeFilter(type){
+    const cb = document.querySelector(`input.ft[value="${type}"]`);
+    if(!cb) return;
+    cb.checked = !cb.checked;
+    applyFiltersAndSearch();
+  }
+
+  // main: apply filters and search
+  function applyFiltersAndSearch(){
+    const checkedTypes = Array.from(document.querySelectorAll('.ft:checked')).map(i => i.value);
+    const q = (searchInput.value || '').trim().toLowerCase();
+
+    let visibleCount = 0;
+    const heatPts = [];
+
+    const listChildren = featureListEl.children;
+    feats.forEach((f, idx) => {
+      const p = f.properties || {};
+      const name = (p.name||'').toString().toLowerCase();
+      const type = (p.shop_type||'other').toString().toLowerCase();
+      const desc = (p.description||'').toString().toLowerCase();
+      const matchSearch = (!q) || name.includes(q) || type.includes(q) || desc.includes(q);
+      const allowed = checkedTypes.includes(type);
+      const marker = layerByFeature.get(f);
+      const li = listChildren[idx];
+      if(!marker || !li) return;
+      if(matchSearch && allowed){
+        if(!markers.hasLayer(marker)) markers.addLayer(marker);
+        li.style.display = '';
+        visibleCount++;
+        const coords = getLatLonFromGeom(f.geometry) || {lat:p.lat, lon:p.lon};
+        if(coords && typeof coords.lat === 'number') heatPts.push([coords.lat, coords.lon, 0.6]);
+      } else {
+        if(markers.hasLayer(marker)) markers.removeLayer(marker);
+        li.style.display = 'none';
+      }
+    });
+
+    // heat
+    if(heatLayer) map.removeLayer(heatLayer);
+    heatLayer = L.heatLayer(heatPts, {radius:25, blur:18, maxZoom:15});
+
+    // update charts based on visible features
+    const visibleFeats = feats.filter((f, idx) => {
+      const li = featureListEl.children[idx];
+      return li && li.style.display !== 'none';
+    });
+    const counts = computeCounts(visibleFeats);
+    createOrUpdateCharts(counts);
+
+    statusEl.innerText = `Showing ${visibleCount} / ${feats.length} features`;
+    if(visibleCount>0){
+      try{ map.fitBounds(new L.featureGroup(markers.getLayers()).getBounds().pad(0.15)); } catch(e){}
+    }
+  }
+
+  // export visible CSV
+  function exportVisibleCSV(){
+    const visibleMarkers = markers.getLayers();
+    if(visibleMarkers.length === 0) return alert('No visible markers to export.');
+    const visibleFeats = [];
+    for(const [f,m] of layerByFeature.entries()){
+      if(markers.hasLayer(m)) visibleFeats.push(f);
+    }
+    const header = ['name','shop_type','description','lon','lat'];
+    const rows = [header.join(',')];
+    visibleFeats.forEach(f=>{
+      const p = f.properties || {};
+      const coords = getLatLonFromGeom(f.geometry) || {lat:p.lat, lon:p.lon};
+      const row = [
+        `"${(p.name||'').toString().replace(/"/g,'""')}"`,
+        `"${(p.shop_type||'').toString().replace(/"/g,'""')}"`,
+        `"${(p.description||'').toString().replace(/"/g,'""')}"`,
+        coords.lon ?? '',
+        coords.lat ?? ''
+      ];
+      rows.push(row.join(','));
+    });
+    const csv = rows.join('\n');
+    const blob = new Blob([csv], {type:'text/csv;charset=utf-8;'});
+    const url = URL.createObjectURL(blob);
+    const a = document.createElement('a'); a.href = url; a.download = 'shops_visible.csv'; document.body.appendChild(a); a.click(); a.remove();
+    URL.revokeObjectURL(url);
+  }
+
+  // nearest
+  function locateAndFindNearest(){
+    if(!navigator.geolocation) return alert('Geolocation not supported');
+    navigator.geolocation.getCurrentPosition(pos=>{
+      const lat = pos.coords.latitude, lon = pos.coords.longitude;
+      const um = L.marker([lat,lon], {icon: L.divIcon({html:'<span style="display:block;width:12px;height:12px;border-radius:50%;background:#000;border:2px solid white"></span>'})}).addTo(map).bindPopup('You are here').openPopup();
+      map.setView([lat,lon], 16);
+      let mind = Infinity, nearest = null;
+      markers.getLayers().forEach(l=>{
+        const d = map.distance([lat,lon], l.getLatLng());
+        if(d < mind){ mind = d; nearest = l; }
+      });
+      if(nearest){ nearest.openPopup(); alert(`Nearest shop is ${(mind).toFixed(0)} meters away`); } else { alert('No visible shops to compare'); }
+    }, err => alert('Geolocation error: ' + err.message));
+  }
+
+  // zoom to visible
+  function zoomToVisible(){
+    const layers = markers.getLayers();
+    if(!layers.length) return alert('No visible markers');
+    const fg = L.featureGroup(layers);
+    map.fitBounds(fg.getBounds().pad(0.15));
+  }
+
+  // wire UI
+  document.getElementById('btnLocate').addEventListener('click', ()=> {
+    if(!navigator.geolocation) return alert('Geolocation not supported');
+    navigator.geolocation.getCurrentPosition(p => map.setView([p.coords.latitude, p.coords.longitude], 16), err=>alert('Geolocation error: '+err.message));
+  });
+  document.getElementById('btnNearest').addEventListener('click', locateAndFindNearest);
+  document.getElementById('btnExport').addEventListener('click', exportVisibleCSV);
+  document.getElementById('btnHeat').addEventListener('click', ()=>{
+    if(!heatLayer) return alert('Heat layer not ready yet');
+    if(map.hasLayer(heatLayer)) map.removeLayer(heatLayer); else map.addLayer(heatLayer);
+  });
+  document.getElementById('btnZoomAll').addEventListener('click', zoomToVisible);
+
+  searchInput.addEventListener('input', function(){ if(this._t) clearTimeout(this._t); this._t=setTimeout(()=>applyFiltersAndSearch(),120); });
+
+  // when filter checkboxes change
+  filtersDiv.addEventListener('change', applyFiltersAndSearch);
+
+  // build UI & data
+  buildFiltersAndLegend();
+  buildMarkersAndList();
+
+  // initial charts (based on all features)
+  createOrUpdateCharts(computeCounts(feats));
+
+  // debug exposure
+  window._dashboard = {feats, layerByFeature, markers, applyFiltersAndSearch, exportVisibleCSV};
+
+})(); // end IIFE
+
+</script>
+</body>
+</html>
